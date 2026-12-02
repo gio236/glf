@@ -35,14 +35,25 @@ int main(int argc, char* argv[])
 
   if(argc > 1) strcpy(path, argv[1]);
 
+  // declare dirs and dirp and check for error
   DIR* dirp = opendir(path);
+  if(dirp == NULL) return -1;
   struct dirent* dirs;
 
+  // see how many file/dir are in the path
+  int len = 0;
+  while((dirs = readdir(dirp)) != NULL) len++;
+  DIR* list[len];
+  dirp = opendir(path);
+
+  // print them
   while((dirs = readdir(dirp)) != NULL)
   {
     if(dirs->d_type == DT_DIR) printf("* %s\r\n", dirs->d_name);
     else printf("%s\r\n", dirs->d_name);
   }
+
+  closedir(dirp);
 
   char ch;
   while(read(STDIN_FILENO, &ch, 1) >= 0 && ch != 'q')
