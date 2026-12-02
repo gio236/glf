@@ -42,10 +42,12 @@ int loadDir(struct fileattr** list, int *len, char path[])
 {
   // declare dirs and dirp and check for errors
   DIR* dirp = opendir(path);
-  if(dirp == NULL) return -1;
+  if(dirp == NULL)
+  {
+    perror("opendir");
+    return -1;
+  }
   struct dirent* dirs;
-
-  free(*list);
 
   // see how many file/dir are in the path
   *len = 0;
@@ -93,6 +95,11 @@ int main(int argc, char* argv[])
 
   int len = 0;
   struct fileattr* list = malloc(len * sizeof(struct fileattr));
+  if(!list)
+  {
+    perror("malloc");
+    return -1;
+  }
 
   loadDir(&list, &len, path);
   printDir(&list, &len);
