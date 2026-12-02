@@ -77,12 +77,12 @@ int loadDir(struct fileattr** list, int *len, char path[])
   return 0;
 }
 
-void printDir(struct fileattr **list, int *len)
+void printDir(struct fileattr *list, int *len)
 {
   for(int i = 0; i < *len; i++)
   {
-    if((*list)[i].d_type == DT_DIR) printf("* %s\r\n", (*list)[i].d_name);
-    else printf("%s\r\n", (*list)[i].d_name);
+    if(list[i].d_type == DT_DIR) printf("* %s\r\n", list[i].d_name);
+    else printf("%s\r\n", list[i].d_name);
   }
 }
 
@@ -102,7 +102,7 @@ int main(int argc, char* argv[])
   }
 
   loadDir(&list, &len, path);
-  printDir(&list, &len);
+  printDir(list, &len);
 
   printf("\r\n");
 
