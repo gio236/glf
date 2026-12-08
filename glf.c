@@ -16,7 +16,8 @@
 #include <errno.h>
 
 #define MLPATH 256
-#define CLEAR() printf("\x1b[2J\x1b[H");
+#define CLEAR() printf("\x1b[H\x1b[2J");
+
 #define CLEARROW() printf("\r\033[2K");
 #define GOTOYX(row, col) printf("\033[%d;%dH", (row + 1), (col + 1))
 
@@ -155,6 +156,7 @@ void printDir(struct fileattr *list, int *len, int ind)
       else printf("%s\r\n", list[i].d_name);
     }
   }
+
 }
 
 void turnOnRow(int ind)
@@ -314,22 +316,23 @@ int handleInput(char ch, char och)
       int n;
       if(n = rmrf(temp))
       {
-        printf("n(%d)", n);
+        //printf("n(%d)", n);
+        perror("rmrf");
         return -1;
       }
+
+      if(ind == len - 1) { ind --; }
+      // se l'indice era sul ultimo lo spostiamo sopra per evitare di stampare memoria sporca al prossimo turnonrow
 
       loadDir(&list, &len, path);
       printDir(list, &len, ind - (ind % row));
 
       turnOnRow(ind);
-
-      GOTOYX(10, 0);
-      printf("n(%d)", n);
     }
 
     // rompe la streak altrimenti basterebbe un altro tasto
     ch = ' '; 
-  }else if(och == 'g')
+  }else if(och == 'g') //first g
   {
     if(ch == 'g')
     {
@@ -340,7 +343,7 @@ int handleInput(char ch, char och)
 
     // rompe la streak altrimenti basterebbe un altro tasto
     ch = ' ';
-  }else if(ch == 'G')
+  }else if(ch == 'G') // big G
   {
     //take the index in the position to print without
     //seeing bad thing
@@ -353,7 +356,7 @@ int handleInput(char ch, char och)
     int tempind = bsOnList(buf);
     printDir(list, &len, tempind - (tempind % row));
     turnOnRow(ind = tempind);
-  }else if(ch == ':')
+  }else if(ch == ':') // colin
   {
     char buf[MLPATH];
     input(buf, (size_t)MLPATH);
@@ -413,8 +416,8 @@ int main(int argc, char* argv[])
     if(handleInput(ch, och)){ return -1; };
     och = ch;
 
-    GOTOYX(11, 0);
-    printf("%s", path);
+    //GOTOYX(11, 0);
+    //printf("%s", path);
   }
 
   //printf("%s\r\n", list[ind]->d_name);
