@@ -260,51 +260,87 @@ int writeFile(char* path)
   FILE* tmp;
   if((tmp = fopen(path, "w")) == NULL){ return -1; }
   fclose(tmp);
+  return 0;
+}
+
+void movDown()
+{
+  turnOffRow(ind);
+  ind++;
+
+  if((ind - 1) % row > 0 && ind % row == 0){ printDir(list, &len, ind); }
+  turnOnRow(ind);
+}
+
+void movUp()
+{
+  turnOffRow(ind);
+  ind--;
+  if((ind + 1) % row == 0 && ind % row > 0) { printDir(list, &len, ind - row - 1); }
+  turnOnRow(ind);
+}
+
+int manageLoadDir()
+{
+  //load a new dir ind to 0 so u can explore it
+  if(nextPath(list[ind].d_name, path))
+  {
+    perror("nextpath");
+    return -1;
+  }
+
+  char new_path[MLPATH];
+  if(realpath(path, new_path) == NULL)
+  {
+    perror("realpath");
+    return -1;
+  }
+
+  strcpy(path, new_path);
+
+  if(loadDir(&list, &len, path))
+  {
+    perror("laoddir");
+    return -1;
+  }
+  printDir(list, &len, ind = 0);
+
+  turnOnRow(ind);
+
+  return 0;
+}
+
+int manageOpenFile()
+{
+  //temporary var per creare il path
+  char temp[MLPATH];
+  if(nextPath(list[ind].d_name, temp)){ return -1; }
+  if(openFile(temp)){ return -1; }
+
+  return 0;
 }
 
 int handleInput(char ch, char och)
 {
   if(ch == 'j' && ind < len - 1)
   {
-    turnOffRow(ind);
-    ind++;
-    if((ind - 1) % row > 0 && ind % row == 0){ printDir(list, &len, ind); }
-    turnOnRow(ind);
+    movDown();
   }
   else if(ch == 'k' && ind > 0) 
   {
-    turnOffRow(ind);
-    ind--;
-    if((ind + 1) % row == 0 && ind % row > 0) { printDir(list, &len, ind - row - 1); }
-    turnOnRow(ind);
+    movUp();
   }
   else if(ch == 13) // carriage return in ascii ENTER
   {
     if(list[ind].d_type == DT_DIR)
     {
-      //load a new dir ind to 0 so u can explore it
-      if(nextPath(list[ind].d_name, path)){ return -1; }
+      if(manageLoadDir()){ return -1; }
 
-      char new_path[MLPATH];
-      if(realpath(path, new_path) == NULL)
-      {
-        perror("realpath");
-        return -1;
-      }
-
-      strcpy(path, new_path);
-
-      if(loadDir(&list, &len, path)){ return -1; }
-      printDir(list, &len, ind = 0);
-
-      turnOnRow(ind);
     }else if(list[ind].d_type == DT_REG)
     {
-      //temporary var per creare il path
-      char temp[MLPATH];
-      if(nextPath(list[ind].d_name, temp)){ return -1; }
-      if(openFile(temp)){ return -1; }
+      if(manageOpenFile()){ return -1; }
     }
+
   }else if(och == 'd')
   {
     if(ch == 'd' && ind >= 2) //delete current line, greather than 2 he cannot delete the .. ,.
