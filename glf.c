@@ -90,10 +90,18 @@ static int compfileattr(const void* a, const void* b)
   return strcasecmp(af->d_name, bf->d_name);
 }
 
-int loadDir(struct fileattr** list, int *len, char path[])
+int loadDir(struct fileattr** list, int *len, char tempath[])
 {
+  char newtempath[MLPATH];
+
+  if (realpath(tempath, newtempath) == NULL) 
+  {
+    perror("realpath");
+    return -1;
+  }
+
   // declare dirs and dirp and check for errors
-  DIR* dirp = opendir(path);
+  DIR* dirp = opendir(tempath);
   if(dirp == NULL)
   {
     perror("opendir");
@@ -103,7 +111,7 @@ int loadDir(struct fileattr** list, int *len, char path[])
 
   //ind = 0;
 
-  // see how many file/dir are in the path
+  // see how many file/dir are in the tempath
   *len = 0;
   while((dirs = readdir(dirp)) != NULL) (*len)++;
   struct fileattr* tmp = realloc(*list, (*len) * sizeof(struct fileattr));
@@ -132,6 +140,8 @@ int loadDir(struct fileattr** list, int *len, char path[])
   qsort((*list), (size_t)(*len), sizeof(struct fileattr), compfileattr);
 
   closedir(dirp);
+
+  strcpy(path, tempath);
 
   return 0;
 }
@@ -302,7 +312,11 @@ int handleInput(char ch, char och)
       if(nextPath(list[ind].d_name, temp)){ return -1; }
 
       int n;
-      if(n = rmrf(temp)){ return -1; }
+      if(n = rmrf(temp))
+      {
+        printf("n(%d)", n);
+        return -1;
+      }
 
       loadDir(&list, &len, path);
       printDir(list, &len, ind - (ind % row));
@@ -399,6 +413,8 @@ int main(int argc, char* argv[])
     if(handleInput(ch, och)){ return -1; };
     och = ch;
 
+    GOTOYX(11, 0);
+    printf("%s", path);
   }
 
   //printf("%s\r\n", list[ind]->d_name);
