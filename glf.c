@@ -25,6 +25,7 @@ struct termios orig_termios;
 char path[MLPATH] = ".";
 int ind = 0, len = 0;
 int row, col;
+char moch, mch;
 struct fileattr* list;
 
 struct fileattr
@@ -300,7 +301,7 @@ int manageLoadDir()
 
   if(loadDir(&list, &len, path))
   {
-    perror("laoddir");
+    perror("loadDir");
     return -1;
   }
   printDir(list, &len, ind = 0);
@@ -318,6 +319,46 @@ int manageOpenFile()
   if(openFile(temp)){ return -1; }
 
   return 0;
+}
+
+int deleteLine(int *ind)
+{
+  //temporary var per creare il path
+  char temp[MLPATH];
+  if(nextPath(list[*ind].d_name, temp)){ return -1; }
+
+  int n;
+  if(n = rmrf(temp))
+  {
+    //printf("n(%d)", n);
+    perror("rmrf");
+    return -1;
+  }
+
+  if(*ind == len - 1) { (*ind)--; }
+  // se l'*indice era sul ultimo lo spostiamo sopra per evitare di stampare memoria sporca al prossimo turnonrow
+
+  loadDir(&list, &len, path);
+  printDir(list, &len, *ind - (*ind % row));
+
+  turnOnRow(*ind);
+
+  return 0;
+}
+
+void goTop()
+{
+  ind = 0;
+  printDir(list, &len, ind);
+  turnOnRow(ind);
+}
+
+void goBottom()
+{
+  //take the index in the position to print without
+  //seeing bad thing
+  printDir(list, &len, len - (len % row));
+  turnOnRow(ind = len - 1);
 }
 
 int handleInput(char ch, char och)
@@ -343,48 +384,25 @@ int handleInput(char ch, char och)
 
   }else if(och == 'd')
   {
-    if(ch == 'd' && ind >= 2) //delete current line, greather than 2 he cannot delete the .. ,.
-    {
-      //temporary var per creare il path
-      char temp[MLPATH];
-      if(nextPath(list[ind].d_name, temp)){ return -1; }
-
-      int n;
-      if(n = rmrf(temp))
-      {
-        //printf("n(%d)", n);
-        perror("rmrf");
-        return -1;
-      }
-
-      if(ind == len - 1) { ind --; }
-      // se l'indice era sul ultimo lo spostiamo sopra per evitare di stampare memoria sporca al prossimo turnonrow
-
-      loadDir(&list, &len, path);
-      printDir(list, &len, ind - (ind % row));
-
-      turnOnRow(ind);
-    }
+    //delete current line, greather than 2 he cannot delete the .. ,.
+    if(ch == 'd' && ind >= 2) { if(deleteLine(&ind)){ return -1; } }
 
     // rompe la streak altrimenti basterebbe un altro tasto
-    ch = ' '; 
+    moch = 0;
+    mch = 0;
+
   }else if(och == 'g') //first g
   {
-    if(ch == 'g')
-    {
-      ind = 0;
-      printDir(list, &len, ind);
-      turnOnRow(ind);
-    }
+    if(ch == 'g') { goTop(); }
 
     // rompe la streak altrimenti basterebbe un altro tasto
-    ch = ' ';
+    moch = 0;
+    mch = 0;
+
   }else if(ch == 'G') // big G
   {
-    //take the index in the position to print without
-    //seeing bad thing
-    printDir(list, &len, len - (len % row));
-    turnOnRow(ind = len - 1);
+    goBottom();
+
   }else if(ch == '/')
   {
     char buf[MLPATH];
@@ -425,10 +443,6 @@ int handleInput(char ch, char och)
   return 0;
 }
 
-//formula per calcolare punto viewport per un indice
-//da displayare se parola si trova ad indice 70 -> ind = 70 - (70 % row);
-//printDir(list, &len) e dopo ripristina ind = 70
-
 int main(int argc, char* argv[])
 {
   enableRawMode();
@@ -445,15 +459,17 @@ int main(int argc, char* argv[])
 
   turnOnRow(ind);
 
-  char och;
-  char ch;
-  while(read(STDIN_FILENO, &ch, 1) >= 0 && ch != 'q')
+
+  int n;
+  while(n >= 0 && mch != 'q')
   {
-    if(handleInput(ch, och)){ return -1; };
-    och = ch;
+    moch = mch;
+    n = read(STDIN_FILENO, &mch, 1);
+
+    if(handleInput(mch, moch)){ return -1; };
 
     //GOTOYX(11, 0);
-    //printf("%s", path);
+    //printf("ch ==> %c, och ==> %c", mch, moch);
   }
 
   //printf("%s\r\n", list[ind]->d_name);
