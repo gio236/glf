@@ -92,13 +92,6 @@ static int compfileattr(const void* a, const void* b)
 
 int loadDir(struct fileattr** list, int *len, char tempath[])
 {
-  char newtempath[MLPATH];
-
-  if (realpath(tempath, newtempath) == NULL) 
-  {
-    perror("realpath");
-    return -1;
-  }
 
   // declare dirs and dirp and check for errors
   DIR* dirp = opendir(tempath);
@@ -140,8 +133,6 @@ int loadDir(struct fileattr** list, int *len, char tempath[])
   qsort((*list), (size_t)(*len), sizeof(struct fileattr), compfileattr);
 
   closedir(dirp);
-
-  strcpy(path, tempath);
 
   return 0;
 }
@@ -285,12 +276,21 @@ int handleInput(char ch, char och)
     if((ind + 1) % row == 0 && ind % row > 0) { printDir(list, &len, ind - row - 1); }
     turnOnRow(ind);
   }
-  else if(ch == 13) // carriage return in ascii
+  else if(ch == 13) // carriage return in ascii ENTER
   {
     if(list[ind].d_type == DT_DIR)
     {
       //load a new dir ind to 0 so u can explore it
       if(nextPath(list[ind].d_name, path)){ return -1; }
+
+      char new_path[MLPATH];
+      if(realpath(path, new_path) == NULL)
+      {
+        perror("realpath");
+        return -1;
+      }
+
+      strcpy(path, new_path);
 
       if(loadDir(&list, &len, path)){ return -1; }
       printDir(list, &len, ind = 0);
