@@ -404,7 +404,13 @@ int handleInput(char ch, char och)
   }else if(och == 'd')
   {
     //delete current line, greather than 2 he cannot delete the .. ,.
-    if(ch == 'd') { if(deleteLine(&ind)){ return -1; } }
+    if(ch == 'd') 
+    {
+      char buf[2];
+      input(buf, (size_t)2);
+      if(strcmp("y", buf) == 0)
+        if(deleteLine(&ind)){ return -1; }
+    }
 
     // rompe la streak altrimenti basterebbe un altro tasto
     moch = 0;
