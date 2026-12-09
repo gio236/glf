@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <ftw.h>
+#include <limits.h>
 #include <string.h>
 #include <strings.h>
 #include <stdlib.h>
@@ -15,7 +16,7 @@
 #include <sys/stat.h>
 #include <errno.h>
 
-#define MLPATH 256
+#define MLPATH PATH_MAX
 #define CLEAR() printf("\x1b[H\x1b[2J");
 
 #define CLEARROW() printf("\r\033[2K");
@@ -244,7 +245,7 @@ void input(char* buf, size_t maxLen)
     {
       buf[--len] = '\0';
     }
-    else if(len + 1 < maxLen)
+    else if((size_t)(len + 1) < maxLen)
     {
       buf[len] = ch;
       buf[++len] = '\0';
@@ -259,7 +260,7 @@ void input(char* buf, size_t maxLen)
 int writeFile(char* path)
 {
   FILE* tmp;
-  if((tmp = fopen(path, "w")) == NULL){ return -1; }
+  if((tmp = fopen(path, "a")) == NULL){ return -1; }
   fclose(tmp);
   return 0;
 }
@@ -268,7 +269,6 @@ void movDown()
 {
   turnOffRow(ind);
   ind++;
-
   if((ind - 1) % row > 0 && ind % row == 0){ printDir(list, &len, ind); }
   turnOnRow(ind);
 }
@@ -277,7 +277,7 @@ void movUp()
 {
   turnOffRow(ind);
   ind--;
-  if((ind + 1) % row == 0 && ind % row > 0) { printDir(list, &len, ind - row - 1); }
+  if((ind + 1) % row == 0 && ind % row > 0) { printDir(list, &len, ind - row + 1); }
   turnOnRow(ind);
 }
 
@@ -323,9 +323,15 @@ int manageOpenFile()
 
 int deleteLine(int *ind)
 {
+
+  char temp0[MLPATH];
+  strcpy(temp0, list[*ind].d_name);
+
+  if (!strcmp(temp0, ".") || !strcmp(temp0, "..")){ return 0; }
+
   //temporary var per creare il path
   char temp[MLPATH];
-  if(nextPath(list[*ind].d_name, temp)){ return -1; }
+  if(nextPath(temp0, temp)){ return -1; }
 
   int n;
   if(n = rmrf(temp))
@@ -336,10 +342,13 @@ int deleteLine(int *ind)
   }
 
   if(*ind == len - 1 && *ind > 0) { (*ind)--; }
-  // se l'*indice era sul ultimo lo spostiamo sopra per evitare di stampare memoria sporca al prossimo turnonrow
+  //se l'*indice era sul ultimo lo spostiamo sopra per evitare di stampare memoria sporca al prossimo turnonrow
 
   loadDir(&list, &len, path);
   printDir(list, &len, *ind - (*ind % row));
+
+  if(len < 0){ return -1; }
+  if(*ind < 0){ *ind = 0; }
 
   turnOnRow(*ind);
 
@@ -395,7 +404,7 @@ int handleInput(char ch, char och)
   }else if(och == 'd')
   {
     //delete current line, greather than 2 he cannot delete the .. ,.
-    if(ch == 'd' && ind >= 2) { if(deleteLine(&ind)){ return -1; } }
+    if(ch == 'd') { if(deleteLine(&ind)){ return -1; } }
 
     // rompe la streak altrimenti basterebbe un altro tasto
     moch = 0;
@@ -481,7 +490,7 @@ int main(int argc, char* argv[])
   }
 
   //printf("%s\r\n", list[ind]->d_name);
-  
+
   free(list);
   return 0;
 }
