@@ -240,7 +240,7 @@ void input(char* buf, size_t maxLen)
   char ch; int len = 0; buf[0] = '\0';
   while(read(STDIN_FILENO, &ch, 1) >= 0 && ch != 27 && ch != 13) // esc or 13
   {
-    if(ch == 8 || ch == 127) //bs backspace
+    if((ch == 8 || ch == 127) && len > 0) //bs backspace
     {
       buf[--len] = '\0';
     }
@@ -335,7 +335,7 @@ int deleteLine(int *ind)
     return -1;
   }
 
-  if(*ind == len - 1) { (*ind)--; }
+  if(*ind == len - 1 && *ind > 0) { (*ind)--; }
   // se l'*indice era sul ultimo lo spostiamo sopra per evitare di stampare memoria sporca al prossimo turnonrow
 
   loadDir(&list, &len, path);
@@ -357,8 +357,18 @@ void goBottom()
 {
   //take the index in the position to print without
   //seeing bad thing
-  printDir(list, &len, len - (len % row));
+  int start = (len > 0) ? ((len - 1) / row) * row : 0;
+  printDir(list, &len, start);
   turnOnRow(ind = len - 1);
+}
+
+void search(char buf[MLPATH])
+{
+  int tempind = bsOnList(buf);
+  if(tempind == -1){ tempind = 0; }
+
+  printDir(list, &len, tempind - (tempind % row));
+  turnOnRow(ind = tempind);
 }
 
 int handleInput(char ch, char och)
@@ -407,9 +417,7 @@ int handleInput(char ch, char och)
   {
     char buf[MLPATH];
     input(buf, (size_t)MLPATH);
-    int tempind = bsOnList(buf);
-    printDir(list, &len, tempind - (tempind % row));
-    turnOnRow(ind = tempind);
+    search(buf);
   }else if(ch == ':') // colin
   {
     char buf[MLPATH];
@@ -460,7 +468,7 @@ int main(int argc, char* argv[])
   turnOnRow(ind);
 
 
-  int n;
+  int n = 0;
   while(n >= 0 && mch != 'q')
   {
     moch = mch;
