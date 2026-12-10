@@ -203,13 +203,11 @@ void input(char* buf, size_t maxLen)
   GOTOYX(row - 1, 0);
   CLEARROW();
 
-  int returnRead = 1;
+  // implementare stessa roba che faccio la
 
   char ch; int len = 0; buf[0] = '\0';
-  while(returnRead > 0 && ch != 27 && ch != 13) // esc or 13
+  while(read(STDIN_FILENO, &ch, 1) >= 0 && ch != 27 && ch != 13) // esc or 13
   {
-    n = if(read(STDIN_FILENO, &ch, 1) > 0);
-    if(n == -1 && errno != EINTR) { break; }
 
     if((ch == 8 || ch == 127) && len > 0) //bs backspace
     {
