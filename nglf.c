@@ -10,6 +10,7 @@
 #include <limits.h> // for path_max and other
 
 #define MAXENTRY 400
+#define MAXFILE 256
 
 #define CLEAR() printf("\x1b[H\x1b[2J")
 #define CLEARROW() printf("\r\x1b[2K")
@@ -19,7 +20,7 @@ struct fileattr
 {
   unsigned char d_type; /* Type of file; not supported 
                          by all file system types*/
-  char d_name[256]; /* Null-terminated filename */
+  char d_name[MAXFILE]; /* Null-terminated filename */
 };
 
 char path[PATH_MAX] = ".";
@@ -67,6 +68,9 @@ int getRowCol()
 
 int nextPath(char *newp, char* dest, size_t destSize)
 {
+
+  if (!newp || !dest || destSize == 0) { return -1; }
+
   char nextPath[PATH_MAX];
   int n = snprintf(nextPath, sizeof(nextPath), "%s/%s", path, newp);
   // the merghe of the path was bigger than the max
@@ -129,6 +133,28 @@ void printDir(const struct fileattr list[MAXENTRY], const size_t len, size_t idx
   }
 }
 
+int bsOnList(char target[MAXFILE], size_t targetLen)
+{
+  if(!target){ return -1; }
+  if(targetLen > MAXFILE){ target[MAXFILE - 1] = '\0'; }
+
+  int l = 0, r = len - 1, mid;
+  int i = 0;
+
+
+  while(l <= r)
+  {
+    mid = l + (r - l) / 2;
+    int res = strcasecmp(target, list[mid].d_name);
+
+    if(res > 0){ l = mid + 1; }
+    else if(res < 0) { r = mid - 1; }
+    else return mid; //res = 0
+  }
+
+  return -1;
+}
+
 void turnOnRow(int idx)
 {
   GOTOYX(idx % row, 0);
@@ -144,6 +170,9 @@ void turnOffRow(int idx)
   if (list[idx].d_type == DT_DIR) printf("\x1b[27m* %s", list[idx].d_name);
   else printf("\x1b[27m%s", list[idx].d_name);
 }
+
+// if row == 1 the printdir is not called but turnOnRow do the job
+// to display anyway the actual listindex
 
 void moveUp(size_t *idx)
 {
@@ -165,6 +194,45 @@ void movDown(size_t *idx)
     if((*idx - 1) % row > 0 && *idx % row == 0){ printDir(list, len, *idx); }
     turnOnRow(*idx);
   }
+}
+
+void input(char* buf, size_t maxLen)
+{
+  if (!buf || maxLen == 0) return;
+
+  GOTOYX(row, 0);
+  CLEARROW();
+
+  char ch; int len = 0; buf[0] = '\0';
+  while(read(STDIN_FILENO, &ch, 1) >= 0 && ch != 27 && ch != 13) // esc or 13
+  {
+    if((ch == 8 || ch == 127) && len > 0) //bs backspace
+    {
+      buf[--len] = '\0';
+    }
+    else if((size_t)(len + 1) < maxLen)
+    {
+      buf[len] = ch;
+      buf[++len] = '\0';
+    }
+
+
+    CLEARROW();
+    printf("%s", buf);
+  }
+}
+
+void search(char buf[MAXFILE], size_t len)
+{
+  // trunk the buffer if is greater
+  if(!buf){ return; }
+  if(len > MAXFILE){ buf[MAXFILE - 1] = '\0'; }
+
+  int tempind = bsOnList(buf, len);
+  if(tempind == -1){ tempind = 0; }
+
+  printDir(list, len, tempind - (tempind % row));
+  turnOnRow(idxList = tempind);
 }
 
 // we pass the dir to load
@@ -213,6 +281,11 @@ int handleInput(char *och, char *ch)
         return -1;
       }
     }
+  }else if(*ch == '/') // search
+  {
+    char sName[MAXFILE];
+    input(sName, (size_t)MAXFILE);
+    search(sName, (size_t)MAXFILE);
   }
 
   return 0;
@@ -257,9 +330,9 @@ int main(int argc, char *argv[])
       return -1;
     }
 
-    GOTOYX(row - 1, 0);
-    CLEARROW();
-    printf("%s", path);
+    //GOTOYX(row - 1, 0);
+    //CLEARROW();
+    //printf("%s", path);
   }
 
   return 0;
