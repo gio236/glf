@@ -90,7 +90,7 @@ int loadDir(struct fileattr list[MAXENTRY], size_t *len, char path[PATH_MAX])
   if(dirStream == NULL)
   {
     perror("opendir\r");
-    goto fail;
+    return -1;
   }
 
   struct dirent *nextEntry;
@@ -109,9 +109,6 @@ int loadDir(struct fileattr list[MAXENTRY], size_t *len, char path[PATH_MAX])
   closedir(dirStream);
 
   return 0;
-
-fail:
-  return -1;
 }
 
 void printDir(const struct fileattr list[MAXENTRY], const size_t len, size_t idx)
