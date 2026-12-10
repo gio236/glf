@@ -11,9 +11,9 @@
 
 #define MAXENTRY 400
 
-#define CLEAR() printf("\x1b[H\x1b[2J");
-#define CLEARROW() printf("\r\033[2K");
-#define GOTOYX(row, col) printf("\033[%d;%dH", (row + 1), (col + 1))
+#define CLEAR() printf("\x1b[H\x1b[2J")
+#define CLEARROW() printf("\r\x1b[2K")
+#define GOTOYX(row, col) printf("\x1b[%d;%dH", (row) + 1, (col) + 1)
 
 struct fileattr
 {
