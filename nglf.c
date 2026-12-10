@@ -3,7 +3,6 @@
 #include <stdbool.h>
 #include <string.h>
 #include <termios.h>
-#include <string.h>
 #include <errno.h>
 #include <sys/types.h>
 #include <dirent.h> // beyond the struct also define for DT_DIR
@@ -135,7 +134,10 @@ void printDir(const struct fileattr list[MAXENTRY], const size_t len, size_t idx
   }
 }
 
-int bsOnList(char target[MAXFILE], size_t targetLen)
+// case insensitive, you need to type the exact thing
+// fot a correspond
+
+int onList(char target[MAXFILE], size_t targetLen)
 {
   if(!target){ return -1; }
   if(targetLen > MAXFILE){ target[MAXFILE - 1] = '\0'; }
@@ -203,26 +205,35 @@ void input(char* buf, size_t maxLen)
   GOTOYX(row - 1, 0);
   CLEARROW();
 
-  // implementare stessa roba che faccio la
+  size_t returnRead;
 
-  char ch; int len = 0; buf[0] = '\0';
-  while(read(STDIN_FILENO, &ch, 1) >= 0 && ch != 27 && ch != 13) // esc or 13
+  char ch = 0;
+  int len = 0;
+  buf[0] = '\0';
+
+  while(((returnRead = read(STDIN_FILENO, &ch, 1)) > 0) && ch != 27 && ch != 13) // esc or 13
   {
+
+    if(returnRead <= 0 && errno != EINTR)
+    {
+      perror("read\r");
+      break;
+    }
 
     if((ch == 8 || ch == 127) && len > 0) //bs backspace
     {
       buf[--len] = '\0';
     }
-    else if((size_t)(len + 1) < maxLen)
+    else if(len + 1 < maxLen && (ch != 8 && ch != 127))
     {
       buf[len] = ch;
       buf[++len] = '\0';
     }
 
-
     CLEARROW();
     printf("%s", buf);
   }
+
 }
 
 void search(char buf[MAXFILE], size_t bufLen)
@@ -231,33 +242,73 @@ void search(char buf[MAXFILE], size_t bufLen)
   if(!buf){ return; }
   if(bufLen > MAXFILE){ buf[MAXFILE - 1] = '\0'; }
 
-  int tempind = bsOnList(buf, bufLen);
+  int tempind = onList(buf, bufLen);
   if(tempind == -1){ tempind = 0; }
 
   printDir(list, len, tempind - (tempind % row));
   turnOnRow(idxList = tempind);
+
 }
 
 // we pass the dir to load
 // anyway i will reset to 0 the List idx
 int managerLoadDir(size_t idxDir)
 {
-  if(nextPath(list[idxDir].d_name, path, sizeof(path))) { return -1; }
+  if(nextPath(list[idxDir].d_name, path, sizeof(path))) 
+  {
+    perror("nextPath\r");
+    return -1;
+  }
 
   char newPath[PATH_MAX];
   if(realpath(path, newPath) == NULL)
   {
-    perror("realpath");
+    perror("realpath\r");
     return -1;
   }
 
   snprintf(path, sizeof(path), "%s", newPath);
 
-  if(loadDir(list, &len, path)) { return -1; }
+  if(loadDir(list, &len, path)) 
+  {
+    perror("loadDir\r");
+    return -1;
+  }
   // idxList to 0 cause otherwise the
   // idxList could be out of the range [0, len]
   printDir(list, len, idxList = 0);
 
+  turnOnRow(idxList);
+
+  return 0;
+}
+
+// assuming that the file to delete is in the current
+// displayed directory
+
+int delete(char fileToDel[MAXFILE])
+{
+  char pathToDel[MAXFILE];
+
+  if(nextPath(fileToDel, pathToDel, MAXFILE))
+  {
+    perror("nextPath\r");
+    return -1;
+  };
+
+  if(remove(pathToDel))
+  {
+    perror("remove\r");
+    return -1;
+  }
+
+  if(loadDir(list, &len, path))
+  {
+    perror("loadDir\r");
+    return -1;
+  }
+
+  printDir(list, len, idxList - (idxList % row));
   turnOnRow(idxList);
 
   return 0;
@@ -289,6 +340,19 @@ int handleInput(char *och, char *ch)
     char sName[MAXFILE];
     input(sName, sizeof(sName));
     search(sName, sizeof(sName));
+  }else if(*och == 'd')
+  {
+    if(*ch == 'd')
+    {
+      char buf;
+      input(&buf, sizeof(1));
+      if(buf == 'y')
+      {
+        delete(list[idxList].d_name);
+      }
+
+      och = 0; ch = 0;
+    }
   }
 
   return 0;
@@ -316,12 +380,12 @@ int main(int argc, char *argv[])
   int returnRead = 1;
   char och = 0, ch = 0; // old characther, characther in charge
 
-  while(returnRead > 0 && stay)
+  while(stay)
   {
     och = ch;
     returnRead = read(STDIN_FILENO, &ch, (size_t)1);
 
-    if(returnRead == -1 && errno != EINTR)
+    if(returnRead < 0 && errno != EINTR)
     {
       perror("read\r");
       return -1;
