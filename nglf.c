@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
+#include <strings.h>
 #include <termios.h>
 #include <errno.h>
 #include <sys/types.h>
@@ -67,7 +68,7 @@ int getRowCol()
   return 0;
 }
 
-int nextPath(char *newp, char* dest, size_t destSize)
+int nextPath(const char *newp, char* dest, size_t destSize)
 {
 
   if (!newp || !dest || destSize == 0) { return -1; }
@@ -89,7 +90,7 @@ static int compfileattr(const void* a, const void* b)
   return strcasecmp(af->d_name, bf->d_name);
 }
 
-int loadDir(struct fileattr list[MAXENTRY], size_t *len, char path[PATH_MAX])
+int loadDir(struct fileattr list[MAXENTRY], size_t *len, const char path[PATH_MAX])
 {
   DIR *dirStream = opendir(path);
   if(dirStream == NULL)
@@ -116,7 +117,7 @@ int loadDir(struct fileattr list[MAXENTRY], size_t *len, char path[PATH_MAX])
   return 0;
 }
 
-void printDir(const struct fileattr list[MAXENTRY], const size_t len, size_t idx)
+void printDir(const struct fileattr list[MAXENTRY], size_t len, size_t idx)
 {
   CLEAR();
 
@@ -137,10 +138,9 @@ void printDir(const struct fileattr list[MAXENTRY], const size_t len, size_t idx
 // case insensitive, you need to type the exact thing
 // fot a correspond
 
-int onList(char target[MAXFILE], size_t targetLen)
+int onList(const char target[MAXFILE])
 {
   if(!target){ return -1; }
-  if(targetLen > MAXFILE){ target[MAXFILE - 1] = '\0'; }
 
   int l = 0, r = len - 1, mid;
 
@@ -200,7 +200,7 @@ void movDown(size_t *idx)
 
 void input(char* buf, size_t maxLen)
 {
-  if (!buf || maxLen == 0) return;
+  if(!buf || maxLen == 0) return;
 
   GOTOYX(row - 1, 0);
   CLEARROW();
@@ -236,13 +236,12 @@ void input(char* buf, size_t maxLen)
 
 }
 
-void search(char buf[MAXFILE], size_t bufLen)
+void search(const char buf[MAXFILE])
 {
   // trunk the buffer if is greater
   if(!buf){ return; }
-  if(bufLen > MAXFILE){ buf[MAXFILE - 1] = '\0'; }
 
-  int tempind = onList(buf, bufLen);
+  int tempind = onList(buf);
   if(tempind == -1){ tempind = 0; }
 
   printDir(list, len, tempind - (tempind % row));
@@ -269,7 +268,7 @@ int managerLoadDir(size_t idxDir)
 
   snprintf(path, sizeof(path), "%s", newPath);
 
-  if(loadDir(list, &len, path)) 
+  if(loadDir(list, &len, path))
   {
     perror("loadDir\r");
     return -1;
@@ -283,14 +282,49 @@ int managerLoadDir(size_t idxDir)
   return 0;
 }
 
+int writeFile(const char pathToWrite[PATH_MAX])
+{
+  if(!pathToWrite) { return -1; }
+
+  FILE* tmp;
+  if((tmp = fopen(pathToWrite, "a")) == NULL)
+  {
+    perror("fopen\r");
+    return -1;
+  }
+  fclose(tmp);
+  return 0;
+}
+
+
+int managerWriteFile(const char pathToWrite[PATH_MAX])
+{
+  if(writeFile(pathToWrite))
+  {
+    perror("writeFile\r");
+    return -1;
+  }
+
+  if(loadDir(list, &len, path))
+  {
+    perror("loadDir");
+    return -1;
+  }
+
+  printDir(list, len, idxList - (idxList % row));
+
+  turnOnRow(idxList);
+  return 0;
+}
+
 // assuming that the file to delete is in the current
 // displayed directory
 
-int delete(char fileToDel[MAXFILE])
+int delete(const char fileToDel[MAXFILE])
 {
-  char pathToDel[MAXFILE];
+  char pathToDel[PATH_MAX];
 
-  if(nextPath(fileToDel, pathToDel, MAXFILE))
+  if(nextPath(fileToDel, pathToDel, PATH_MAX))
   {
     perror("nextPath\r");
     return -1;
@@ -307,6 +341,8 @@ int delete(char fileToDel[MAXFILE])
     perror("loadDir\r");
     return -1;
   }
+
+  if(idxList > len - 1) { idxList = len - 1; }
 
   printDir(list, len, idxList - (idxList % row));
   turnOnRow(idxList);
@@ -339,19 +375,40 @@ int handleInput(char *och, char *ch)
   {
     char sName[MAXFILE];
     input(sName, sizeof(sName));
-    search(sName, sizeof(sName));
+    search(sName);
   }else if(*och == 'd')
   {
     if(*ch == 'd')
     {
-      char buf;
-      input(&buf, sizeof(1));
-      if(buf == 'y')
+      char buf[4]; // yes\0
+      input(buf, sizeof(buf));
+      if(!strcasecmp(buf, "yes"))
       {
         delete(list[idxList].d_name);
       }
 
-      och = 0; ch = 0;
+      *och = 0; *ch = 0;
+    }
+  }else if(*ch == ':')
+  {
+    char buf[3]; // wf\0, wd\0
+    input(buf, sizeof(buf));
+
+    if(!strcasecmp(buf, "wf"))
+    {
+      char file[MAXFILE];
+      input(file, MAXFILE);
+
+      char pathFile[PATH_MAX];
+
+      if(nextPath(file, pathFile, PATH_MAX))
+      {
+        perror("nextPath\r");
+        return -1;
+      }
+
+      managerWriteFile(pathFile);
+
     }
   }
 
@@ -397,9 +454,9 @@ int main(int argc, char *argv[])
       return -1;
     }
 
-    //GOTOYX(row - 1, 0);
-    //CLEARROW();
-    //printf("%s", path);
+    ///GOTOYX(row - 1, 0);
+    ///CLEARROW();
+    ///printf("%s", path);
   }
 
   return 0;
