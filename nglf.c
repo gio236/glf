@@ -1,8 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <string.h>
 #include <termios.h>
 #include <string.h>
+#include <errno.h>
 #include <sys/types.h>
 #include <dirent.h> // beyond the struct also define for DT_DIR
 #include <sys/ioctl.h>
@@ -139,8 +141,6 @@ int bsOnList(char target[MAXFILE], size_t targetLen)
   if(targetLen > MAXFILE){ target[MAXFILE - 1] = '\0'; }
 
   int l = 0, r = len - 1, mid;
-  int i = 0;
-
 
   while(l <= r)
   {
@@ -200,12 +200,17 @@ void input(char* buf, size_t maxLen)
 {
   if (!buf || maxLen == 0) return;
 
-  GOTOYX(row, 0);
+  GOTOYX(row - 1, 0);
   CLEARROW();
 
+  int returnRead = 1;
+
   char ch; int len = 0; buf[0] = '\0';
-  while(read(STDIN_FILENO, &ch, 1) >= 0 && ch != 27 && ch != 13) // esc or 13
+  while(returnRead > 0 && ch != 27 && ch != 13) // esc or 13
   {
+    n = if(read(STDIN_FILENO, &ch, 1) > 0);
+    if(n == -1 && errno != EINTR) { break; }
+
     if((ch == 8 || ch == 127) && len > 0) //bs backspace
     {
       buf[--len] = '\0';
@@ -222,13 +227,13 @@ void input(char* buf, size_t maxLen)
   }
 }
 
-void search(char buf[MAXFILE], size_t len)
+void search(char buf[MAXFILE], size_t bufLen)
 {
   // trunk the buffer if is greater
   if(!buf){ return; }
-  if(len > MAXFILE){ buf[MAXFILE - 1] = '\0'; }
+  if(bufLen > MAXFILE){ buf[MAXFILE - 1] = '\0'; }
 
-  int tempind = bsOnList(buf, len);
+  int tempind = bsOnList(buf, bufLen);
   if(tempind == -1){ tempind = 0; }
 
   printDir(list, len, tempind - (tempind % row));
@@ -284,8 +289,8 @@ int handleInput(char *och, char *ch)
   }else if(*ch == '/') // search
   {
     char sName[MAXFILE];
-    input(sName, (size_t)MAXFILE);
-    search(sName, (size_t)MAXFILE);
+    input(sName, sizeof(sName));
+    search(sName, sizeof(sName));
   }
 
   return 0;
@@ -310,15 +315,15 @@ int main(int argc, char *argv[])
 
   turnOnRow(0);
 
-  int returnRead = 0;
+  int returnRead = 1;
   char och = 0, ch = 0; // old characther, characther in charge
 
-  while(returnRead >= 0 && stay)
+  while(returnRead > 0 && stay)
   {
     och = ch;
     returnRead = read(STDIN_FILENO, &ch, (size_t)1);
 
-    if(returnRead == -1)
+    if(returnRead == -1 && errno != EINTR)
     {
       perror("read\r");
       return -1;
