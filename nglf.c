@@ -133,16 +133,16 @@ void turnOnRow(int idx)
 {
   GOTOYX(idx % row, 0);
   CLEARROW();
-  if(list[idx].d_type == DT_DIR) printf("\e[7m* %s\e[27m", list[idx].d_name);
-  else printf("\e[7m%s\e[27m", list[idx].d_name);
+  if (list[idx].d_type == DT_DIR) printf("\x1b[7m* %s\x1b[27m", list[idx].d_name);
+  else printf("\x1b[7m%s\x1b[27m", list[idx].d_name);
 }
 
 void turnOffRow(int idx)
 {
   GOTOYX(idx % row, 0);
   CLEARROW();
-  if(list[idx].d_type == DT_DIR) printf("\e[27m* %s", list[idx].d_name);
-  else printf("\e[27m%s", list[idx].d_name);
+  if (list[idx].d_type == DT_DIR) printf("\x1b[27m* %s", list[idx].d_name);
+  else printf("\x1b[27m%s", list[idx].d_name);
 }
 
 void moveUp(size_t *idx)
