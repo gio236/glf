@@ -6,8 +6,9 @@
 #include <termios.h>
 #include <errno.h>
 #include <sys/types.h>
-#include <dirent.h> // beyond the struct also define for DT_DIR
 #include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <dirent.h> // beyond the struct also define for DT_DIR
 #include <unistd.h>
 #include <limits.h> // for path_max and other
 
@@ -70,7 +71,6 @@ int getRowCol()
 
 int nextPath(const char *newp, char* dest, size_t destSize)
 {
-
   if (!newp || !dest || destSize == 0) { return -1; }
 
   char nextPath[PATH_MAX];
@@ -205,7 +205,7 @@ void input(char* buf, size_t maxLen)
   GOTOYX(row - 1, 0);
   CLEARROW();
 
-  size_t returnRead;
+  int returnRead;
 
   char ch = 0;
   int len = 0;
@@ -224,7 +224,7 @@ void input(char* buf, size_t maxLen)
     {
       buf[--len] = '\0';
     }
-    else if(len + 1 < maxLen && (ch != 8 && ch != 127))
+    else if((size_t)len + 1 < maxLen && (ch != 8 && ch != 127))
     {
       buf[len] = ch;
       buf[++len] = '\0';
@@ -253,12 +253,9 @@ void search(const char buf[MAXFILE])
 // anyway i will reset to 0 the List idx
 int managerLoadDir(size_t idxDir)
 {
-  if(nextPath(list[idxDir].d_name, path, sizeof(path))) 
-  {
-    perror("nextPath\r");
-    return -1;
-  }
+  if(nextPath(list[idxDir].d_name, path, sizeof(path))) { return -1; }
 
+  // should be better in nextPath
   char newPath[PATH_MAX];
   if(realpath(path, newPath) == NULL)
   {
@@ -268,11 +265,7 @@ int managerLoadDir(size_t idxDir)
 
   snprintf(path, sizeof(path), "%s", newPath);
 
-  if(loadDir(list, &len, path))
-  {
-    perror("loadDir\r");
-    return -1;
-  }
+  if(loadDir(list, &len, path)) { return -1; }
   // idxList to 0 cause otherwise the
   // idxList could be out of the range [0, len]
   printDir(list, len, idxList = 0);
@@ -305,15 +298,25 @@ int managerWriteFile(const char pathToWrite[PATH_MAX])
     return -1;
   }
 
-  if(loadDir(list, &len, path))
+  if(loadDir(list, &len, path)) { return -1; }
+  printDir(list, len, idxList - (idxList % row));
+  turnOnRow(idxList);
+
+  return 0;
+}
+
+int managerWriteDir(const char pathToWrite[PATH_MAX])
+{
+  if(mkdir(pathToWrite, 0755) == -1)
   {
-    perror("loadDir");
+    perror("mkdir");
     return -1;
   }
 
+  if(loadDir(list, &len, path)) { return -1; }
   printDir(list, len, idxList - (idxList % row));
-
   turnOnRow(idxList);
+
   return 0;
 }
 
@@ -324,11 +327,7 @@ int delete(const char fileToDel[MAXFILE])
 {
   char pathToDel[PATH_MAX];
 
-  if(nextPath(fileToDel, pathToDel, PATH_MAX))
-  {
-    perror("nextPath\r");
-    return -1;
-  };
+  if(nextPath(fileToDel, pathToDel, PATH_MAX)) { return -1; };
 
   if(remove(pathToDel))
   {
@@ -336,11 +335,7 @@ int delete(const char fileToDel[MAXFILE])
     return -1;
   }
 
-  if(loadDir(list, &len, path))
-  {
-    perror("loadDir\r");
-    return -1;
-  }
+  if(loadDir(list, &len, path)) { return -1; }
 
   if(idxList > len - 1) { idxList = len - 1; }
 
@@ -365,11 +360,7 @@ int handleInput(char *och, char *ch)
   {
     if(list[idxList].d_type == DT_DIR)
     {
-      if(managerLoadDir(idxList))
-      {
-        perror("managerLoadDir\r");
-        return -1;
-      }
+      if(managerLoadDir(idxList)) { return -1; }
     }
   }else if(*ch == '/') // search
   {
@@ -384,7 +375,7 @@ int handleInput(char *och, char *ch)
       input(buf, sizeof(buf));
       if(!strcasecmp(buf, "yes"))
       {
-        delete(list[idxList].d_name);
+        if(delete(list[idxList].d_name)) { return -1; }
       }
 
       *och = 0; *ch = 0;
@@ -398,16 +389,17 @@ int handleInput(char *och, char *ch)
     {
       char file[MAXFILE];
       input(file, MAXFILE);
-
       char pathFile[PATH_MAX];
+      if(nextPath(file, pathFile, PATH_MAX)) { return -1; }
+      if(managerWriteFile(pathFile)) { return -1; };
 
-      if(nextPath(file, pathFile, PATH_MAX))
-      {
-        perror("nextPath\r");
-        return -1;
-      }
-
-      managerWriteFile(pathFile);
+    }else if(!strcasecmp(buf, "wd"))
+    {
+      char file[MAXFILE];
+      input(file, MAXFILE);
+      char pathFile[PATH_MAX];
+      if(nextPath(file, pathFile, PATH_MAX)) { return -1; }
+      if(managerWriteDir(pathFile)) { return -1; };
 
     }
   }
@@ -415,21 +407,13 @@ int handleInput(char *och, char *ch)
   return 0;
 }
 
-int main(int argc, char *argv[])
+int main(void)
 {
   enableRawMode();
   setvbuf(stdout, NULL, _IONBF, 0);
-  if(getRowCol())
-  {
-    perror("getRowCol\r");
-    return -1;
-  };
+  if(getRowCol()) { return -1; }
 
-  if(loadDir(list, &len, path))
-  {
-    perror("loadDir\r");
-    return -1;
-  }
+  if(loadDir(list, &len, path)) { return -1; }
   printDir(list, len, 0);
 
   turnOnRow(0);
@@ -448,11 +432,7 @@ int main(int argc, char *argv[])
       return -1;
     }
 
-    if(handleInput(&och, &ch))
-    {
-      perror("handleInput\r");
-      return -1;
-    }
+    if(handleInput(&och, &ch)) { return -1; }
 
     ///GOTOYX(row - 1, 0);
     ///CLEARROW();
