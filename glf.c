@@ -1,72 +1,56 @@
-#define _XOPEN_SOURCE 500
-#define _DEFAULT_SOURCE
-
 #include <stdio.h>
-#include <ftw.h>
-#include <limits.h>
+#include <stdlib.h>
+#include <stdbool.h>
 #include <string.h>
 #include <strings.h>
-#include <stdlib.h>
 #include <termios.h>
-#include <unistd.h>
-#include <sys/types.h>
-#include <dirent.h>
-#include <sys/ioctl.h>
-#include <sys/wait.h> 
-#include <sys/stat.h>
 #include <errno.h>
+#include <sys/types.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <dirent.h> // beyond the struct also define for DT_DIR
+#include <unistd.h>
+#include <limits.h> // for path_max and other
 
-#define MLPATH PATH_MAX
-#define CLEAR() printf("\x1b[H\x1b[2J");
+#define MAXENTRY 400
+#define MAXFILE 256
 
-#define CLEARROW() printf("\r\033[2K");
-#define GOTOYX(row, col) printf("\033[%d;%dH", (row + 1), (col + 1))
-
-struct termios orig_termios;
-char path[MLPATH] = ".";
-int ind = 0, len = 0;
-int row, col;
-char moch, mch;
-struct fileattr* list;
+#define CLEAR() printf("\x1b[H\x1b[2J")
+#define CLEARROW() printf("\r\x1b[2K")
+#define GOTOYX(row, col) printf("\x1b[%d;%dH", (row) + 1, (col) + 1)
 
 struct fileattr
 {
-  unsigned char d_type; /* Type of file; not supported */
-  char d_name[256]; /* Null-terminated filename */
+  unsigned char d_type; /* Type of file; not supported 
+                         by all file system types*/
+  char d_name[MAXFILE]; /* Null-terminated filename */
 };
+
+char path[PATH_MAX] = ".";
+struct fileattr list[MAXENTRY];
+size_t len = 0, idxList = 0;
+
+struct termios origTermios;
+bool stay = true; // set this to false to quit the manager
+
+int row, col;
 
 void disableRawMode(void)
 {
-  tcsetattr(STDIN_FILENO, TCSAFLUSH, &orig_termios);
+  tcsetattr(STDIN_FILENO, TCSAFLUSH, &origTermios);
 }
 
-void enableRawMode(void) 
+void enableRawMode(void)
 {
-  tcgetattr(STDIN_FILENO, &orig_termios);
+  tcgetattr(STDIN_FILENO, &origTermios);
   atexit(disableRawMode);
-  struct termios raw = orig_termios; 
-  // Disabilita flag di input (Ctrl-S/Q, traduzione CR in NL, ecc.)
-  raw.c_iflag &= ~(BRKINT | ICRNL | INPCK | ISTRIP | IXON); 
-  // Disabilita post-processing dell'output (es. traduzione \n in \r\n)
-  raw.c_oflag &= ~(OPOST); 
-  // Imposta caratteri a 8 bit
-  raw.c_cflag |= (CS8); 
-  // Disabilita eco, modalità canonica (lettura riga per riga), segnali (Ctrl-C/Z) e Ctrl-V
+
+  struct termios raw = origTermios;
+  raw.c_iflag &= ~(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+  raw.c_oflag &= ~(OPOST);
   raw.c_lflag &= ~(ECHO | ICANON | IEXTEN | ISIG);
 
   tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw);
-}
-
-int unlink_cb(const char *fpath, const struct stat *sb, int typeflag, struct FTW *ftwbuf)
-{
-  int rv = remove(fpath);
-  if (rv){ perror(fpath); }
-  return rv;
-}
-
-int rmrf(char *path)
-{
-  return nftw(path, unlink_cb, 64, FTW_DEPTH | FTW_PHYS);
 }
 
 int getRowCol()
@@ -76,12 +60,25 @@ int getRowCol()
   {
     row = w.ws_row;
     col = w.ws_col;
-  } else 
+  } else
   {
-    perror("ioctl");
+    perror("ioctl\r");
     return 1;
   }
 
+  return 0;
+}
+
+int nextPath(const char *newp, char* dest, size_t destSize)
+{
+  if (!newp || !dest || destSize == 0) { return -1; }
+
+  char nextPath[PATH_MAX];
+  int n = snprintf(nextPath, sizeof(nextPath), "%s/%s", path, newp);
+  // the merghe of the path was bigger than the max
+  if (n < 0 || (size_t)n >= sizeof(nextPath)) { return -1; }
+
+  snprintf(dest, destSize, "%s", nextPath);
   return 0;
 }
 
@@ -93,62 +90,40 @@ static int compfileattr(const void* a, const void* b)
   return strcasecmp(af->d_name, bf->d_name);
 }
 
-int loadDir(struct fileattr** list, int *len, char tempath[])
+int loadDir(struct fileattr list[MAXENTRY], size_t *len, const char path[PATH_MAX])
 {
-
-  // declare dirs and dirp and check for errors
-  DIR* dirp = opendir(tempath);
-  if(dirp == NULL)
+  DIR *dirStream = opendir(path);
+  if(dirStream == NULL)
   {
-    perror("opendir");
-    return -1;
-  }
-  struct dirent* dirs;
-
-  //ind = 0;
-
-  // see how many file/dir are in the tempath
-  *len = 0;
-  while((dirs = readdir(dirp)) != NULL) (*len)++;
-  struct fileattr* tmp = realloc(*list, (*len) * sizeof(struct fileattr));
-  if(!tmp)
-  {
-    perror("malloc");
+    perror("opendir\r");
     return -1;
   }
 
-  *list = tmp;
-
-  rewinddir(dirp); // riscala l'indice interno a 0 cosi da riscorrere la dir
-
-  int i = 0;
-  // print them and assing them all to list[]
-  while((dirs = readdir(dirp)) != NULL)
+  struct dirent *nextEntry;
+  int idx = 0;
+  while((nextEntry = readdir(dirStream)) != NULL && idx < MAXENTRY)
   {
-    (*list)[i].d_type = dirs->d_type;
-    strcpy((*list)[i].d_name, dirs->d_name);
-    i++;
+    list[idx].d_type = nextEntry->d_type;
+    snprintf(list[idx].d_name, sizeof(list[idx].d_name), "%s", nextEntry->d_name);
+    idx++;
   }
 
-  //list piena di tutte le cartelle
-  //momento di sortarle con qsort per lessicograficabilita
+  *len = idx;
 
-  qsort((*list), (size_t)(*len), sizeof(struct fileattr), compfileattr);
+  qsort(list, *len, sizeof(struct fileattr), compfileattr);
 
-  closedir(dirp);
+  closedir(dirStream);
 
   return 0;
 }
 
-void printDir(struct fileattr *list, int *len, int ind)
+void printDir(const struct fileattr list[MAXENTRY], size_t len, size_t idx)
 {
   CLEAR();
-  for(int i = ind; i < *len && i < row + ind; i++)
-  {
-    //i must doing this shit cause the new terminal have auto shift
-    //when detects new line at the bottom
 
-    if(i == (row + ind) - 1) //without newline
+  for(size_t i = idx; i < len && i < row + idx; i++)
+  {
+    if(i == (row + idx) - 1) //without newline
     {
       if(list[i].d_type == DT_DIR) printf("* %s", list[i].d_name);
       else printf("%s", list[i].d_name);
@@ -158,67 +133,15 @@ void printDir(struct fileattr *list, int *len, int ind)
       else printf("%s\r\n", list[i].d_name);
     }
   }
-
 }
 
-void turnOnRow(int ind)
+// case insensitive, you need to type the exact thing
+// fot a correspond
+
+int onList(const char target[MAXFILE])
 {
-  GOTOYX(ind % row, 0);
-  CLEARROW();
-  if(list[ind].d_type == DT_DIR) printf("\e[7m* %s\e[27m", list[ind].d_name);
-  else printf("\e[7m%s\e[27m", list[ind].d_name);
-}
+  if(!target){ return -1; }
 
-void turnOffRow(int ind)
-{
-  GOTOYX(ind % row, 0);
-  CLEARROW();
-  if(list[ind].d_type == DT_DIR) printf("\e[27m* %s", list[ind].d_name);
-  else printf("\e[27m%s", list[ind].d_name);
-}
-
-int nextPath(char* newp, char* dest)
-{
-  char next_path[MLPATH];
-  int n = snprintf(next_path, sizeof(next_path), "%s/%s", path, newp);
-  if (n < 0 || (size_t)n >= sizeof(next_path)) { return -1; }
-  strcpy(dest, next_path);
-  return 0;
-}
-
-int openFile(char* path)
-{
-  char* editor = getenv("EDITOR");
-  if(!editor || !*editor) { editor = "nvim"; }
-
-  disableRawMode();
-
-  pid_t pid = fork();
-
-  if(pid == 0) //son
-  {
-    char* args[] = { editor, path, NULL };
-    execvp(editor, args);
-
-    perror("fork");
-
-    //both work but the -1 return to the various func
-    //then exit just finish instantly
-
-    _exit(127);
-    //return -1;
-  }else //father
-  {
-    waitpid(pid, NULL, 0);
-  }
-
-  enableRawMode();
-
-  return 0;
-}
-
-int bsOnList(char* target)
-{
   int l = 0, r = len - 1, mid;
 
   while(l <= r)
@@ -234,269 +157,288 @@ int bsOnList(char* target)
   return -1;
 }
 
+void turnOnRow(int idx)
+{
+  GOTOYX(idx % row, 0);
+  CLEARROW();
+  if (list[idx].d_type == DT_DIR) printf("\x1b[7m* %s\x1b[27m", list[idx].d_name);
+  else printf("\x1b[7m%s\x1b[27m", list[idx].d_name);
+}
+
+void turnOffRow(int idx)
+{
+  GOTOYX(idx % row, 0);
+  CLEARROW();
+  if (list[idx].d_type == DT_DIR) printf("\x1b[27m* %s", list[idx].d_name);
+  else printf("\x1b[27m%s", list[idx].d_name);
+}
+
+// if row == 1 the printdir is not called but turnOnRow do the job
+// to display anyway the actual listindex
+
+void moveUp(size_t *idx)
+{
+  if(*idx > 0)
+  {
+    turnOffRow(*idx);
+    (*idx)--;
+    if((*idx + 1) % row == 0 && *idx % row > 0) { printDir(list, len, *idx - row + 1); }
+    turnOnRow(*idx);
+  }
+}
+
+void movDown(size_t *idx)
+{
+  if(*idx < len - 1)
+  {
+    turnOffRow(*idx);
+    (*idx)++;
+    if((*idx - 1) % row > 0 && *idx % row == 0){ printDir(list, len, *idx); }
+    turnOnRow(*idx);
+  }
+}
+
 void input(char* buf, size_t maxLen)
 {
-  GOTOYX(row, 0);
+  if(!buf || maxLen == 0) return;
 
-  char ch; int len = 0; buf[0] = '\0';
-  while(read(STDIN_FILENO, &ch, 1) >= 0 && ch != 27 && ch != 13) // esc or 13
+  GOTOYX(row - 1, 0);
+  CLEARROW();
+
+  int returnRead;
+
+  char ch = 0;
+  int len = 0;
+  buf[0] = '\0';
+
+  while(((returnRead = read(STDIN_FILENO, &ch, 1)) > 0) && ch != 27 && ch != 13) // esc or 13
   {
+
+    if(returnRead <= 0 && errno != EINTR)
+    {
+      perror("read\r");
+      break;
+    }
+
     if((ch == 8 || ch == 127) && len > 0) //bs backspace
     {
       buf[--len] = '\0';
     }
-    else if((size_t)(len + 1) < maxLen)
+    else if((size_t)len + 1 < maxLen && (ch != 8 && ch != 127))
     {
       buf[len] = ch;
       buf[++len] = '\0';
     }
 
-
     CLEARROW();
     printf("%s", buf);
   }
+
 }
 
-int writeFile(char* path)
+void search(const char buf[MAXFILE])
 {
+  // trunk the buffer if is greater
+  if(!buf){ return; }
+
+  int tempind = onList(buf);
+  if(tempind == -1){ tempind = 0; }
+
+  printDir(list, len, tempind - (tempind % row));
+  turnOnRow(idxList = tempind);
+
+}
+
+// we pass the dir to load
+// anyway i will reset to 0 the List idx
+int managerLoadDir(size_t idxDir)
+{
+  if(nextPath(list[idxDir].d_name, path, sizeof(path))) { return -1; }
+
+  // should be better in nextPath
+  char newPath[PATH_MAX];
+  if(realpath(path, newPath) == NULL)
+  {
+    perror("realpath\r");
+    return -1;
+  }
+
+  snprintf(path, sizeof(path), "%s", newPath);
+
+  if(loadDir(list, &len, path)) { return -1; }
+  // idxList to 0 cause otherwise the
+  // idxList could be out of the range [0, len]
+  printDir(list, len, idxList = 0);
+
+  turnOnRow(idxList);
+
+  return 0;
+}
+
+int writeFile(const char pathToWrite[PATH_MAX])
+{
+  if(!pathToWrite) { return -1; }
+
   FILE* tmp;
-  if((tmp = fopen(path, "a")) == NULL){ return -1; }
+  if((tmp = fopen(pathToWrite, "a")) == NULL)
+  {
+    perror("fopen\r");
+    return -1;
+  }
   fclose(tmp);
   return 0;
 }
 
-void movDown()
-{
-  turnOffRow(ind);
-  ind++;
-  if((ind - 1) % row > 0 && ind % row == 0){ printDir(list, &len, ind); }
-  turnOnRow(ind);
-}
 
-void movUp()
+int managerWriteFile(const char pathToWrite[PATH_MAX])
 {
-  turnOffRow(ind);
-  ind--;
-  if((ind + 1) % row == 0 && ind % row > 0) { printDir(list, &len, ind - row + 1); }
-  turnOnRow(ind);
-}
-
-int manageLoadDir()
-{
-  //load a new dir ind to 0 so u can explore it
-  if(nextPath(list[ind].d_name, path))
+  if(writeFile(pathToWrite))
   {
-    perror("nextpath");
+    perror("writeFile\r");
     return -1;
   }
 
-  char new_path[MLPATH];
-  if(realpath(path, new_path) == NULL)
-  {
-    perror("realpath");
-    return -1;
-  }
-
-  strcpy(path, new_path);
-
-  if(loadDir(&list, &len, path))
-  {
-    perror("loadDir");
-    return -1;
-  }
-  printDir(list, &len, ind = 0);
-
-  turnOnRow(ind);
+  if(loadDir(list, &len, path)) { return -1; }
+  printDir(list, len, idxList - (idxList % row));
+  turnOnRow(idxList);
 
   return 0;
 }
 
-int manageOpenFile()
+int managerWriteDir(const char pathToWrite[PATH_MAX])
 {
-  //temporary var per creare il path
-  char temp[MLPATH];
-  if(nextPath(list[ind].d_name, temp)){ return -1; }
-  if(openFile(temp)){ return -1; }
-
-  return 0;
-}
-
-int deleteLine(int *ind)
-{
-
-  char temp0[MLPATH];
-  strcpy(temp0, list[*ind].d_name);
-
-  if (!strcmp(temp0, ".") || !strcmp(temp0, "..")){ return 0; }
-
-  //temporary var per creare il path
-  char temp[MLPATH];
-  if(nextPath(temp0, temp)){ return -1; }
-
-  int n;
-  if(n = rmrf(temp))
+  if(mkdir(pathToWrite, 0755) == -1)
   {
-    //printf("n(%d)", n);
-    perror("rmrf");
+    perror("mkdir");
     return -1;
   }
 
-  if(*ind == len - 1 && *ind > 0) { (*ind)--; }
-  //se l'*indice era sul ultimo lo spostiamo sopra per evitare di stampare memoria sporca al prossimo turnonrow
-
-  loadDir(&list, &len, path);
-  printDir(list, &len, *ind - (*ind % row));
-
-  if(len < 0){ return -1; }
-  if(*ind < 0){ *ind = 0; }
-
-  turnOnRow(*ind);
+  if(loadDir(list, &len, path)) { return -1; }
+  printDir(list, len, idxList - (idxList % row));
+  turnOnRow(idxList);
 
   return 0;
 }
 
-void goTop()
-{
-  ind = 0;
-  printDir(list, &len, ind);
-  turnOnRow(ind);
-}
+// assuming that the file to delete is in the current
+// displayed directory
 
-void goBottom()
+int delete(const char fileToDel[MAXFILE])
 {
-  //take the index in the position to print without
-  //seeing bad thing
-  int start = (len > 0) ? ((len - 1) / row) * row : 0;
-  printDir(list, &len, start);
-  turnOnRow(ind = len - 1);
-}
+  char pathToDel[PATH_MAX];
 
-void search(char buf[MLPATH])
-{
-  int tempind = bsOnList(buf);
-  if(tempind == -1){ tempind = 0; }
+  if(nextPath(fileToDel, pathToDel, PATH_MAX)) { return -1; };
 
-  printDir(list, &len, tempind - (tempind % row));
-  turnOnRow(ind = tempind);
-}
-
-int handleInput(char ch, char och)
-{
-  if(ch == 'j' && ind < len - 1)
+  if(remove(pathToDel))
   {
-    movDown();
+    perror("remove\r");
+    return -1;
   }
-  else if(ch == 'k' && ind > 0) 
+
+  if(loadDir(list, &len, path)) { return -1; }
+
+  if(idxList > len - 1) { idxList = len - 1; }
+
+  printDir(list, len, idxList - (idxList % row));
+  turnOnRow(idxList);
+
+  return 0;
+}
+
+int handleInput(char *och, char *ch)
+{
+  if(*ch == 'q') { stay = false; }
+
+  else if(*ch == 'j')
   {
-    movUp();
+    movDown(&idxList);
   }
-  else if(ch == 13) // carriage return in ascii ENTER
+  else if(*ch == 'k')
   {
-    if(list[ind].d_type == DT_DIR)
+    moveUp(&idxList);
+  }else if(*ch == 13) // carriage return or line feed in ascii
+  {
+    if(list[idxList].d_type == DT_DIR)
     {
-      if(manageLoadDir()){ return -1; }
-
-    }else if(list[ind].d_type == DT_REG)
-    {
-      if(manageOpenFile()){ return -1; }
+      if(managerLoadDir(idxList)) { return -1; }
     }
-
-  }else if(och == 'd')
+  }else if(*ch == '/') // search
   {
-    //delete current line, greather than 2 he cannot delete the .. ,.
-    if(ch == 'd') 
+    char sName[MAXFILE];
+    input(sName, sizeof(sName));
+    search(sName);
+  }else if(*och == 'd')
+  {
+    if(*ch == 'd')
     {
-      char buf[2];
-      input(buf, (size_t)2);
-      if(strcmp("y", buf) == 0)
-        if(deleteLine(&ind)){ return -1; }
+      char buf[4]; // yes\0
+      input(buf, sizeof(buf));
+      if(!strcasecmp(buf, "yes"))
+      {
+        if(delete(list[idxList].d_name)) { return -1; }
+      }
+
+      *och = 0; *ch = 0;
     }
-
-    // rompe la streak altrimenti basterebbe un altro tasto
-    moch = 0;
-    mch = 0;
-
-  }else if(och == 'g') //first g
+  }else if(*ch == ':')
   {
-    if(ch == 'g') { goTop(); }
+    char buf[3]; // wf\0, wd\0
+    input(buf, sizeof(buf));
 
-    // rompe la streak altrimenti basterebbe un altro tasto
-    moch = 0;
-    mch = 0;
-
-  }else if(ch == 'G') // big G
-  {
-    goBottom();
-
-  }else if(ch == '/')
-  {
-    char buf[MLPATH];
-    input(buf, (size_t)MLPATH);
-    search(buf);
-  }else if(ch == ':') // colin
-  {
-    char buf[MLPATH];
-    input(buf, (size_t)MLPATH);
-
-    if(!strcmp(buf, "w"))
+    if(!strcasecmp(buf, "wf"))
     {
-      //writeFile
-      char temp[MLPATH];
-      input(buf, (size_t)MLPATH);
-      nextPath(buf, temp);
+      char file[MAXFILE];
+      input(file, MAXFILE);
+      char pathFile[PATH_MAX];
+      if(nextPath(file, pathFile, PATH_MAX)) { return -1; }
+      if(managerWriteFile(pathFile)) { return -1; };
 
-      writeFile(temp);
-
-    }else if(!strcmp(buf, "wd"))
+    }else if(!strcasecmp(buf, "wd"))
     {
-      char temp[MLPATH];
-      input(buf, (size_t)MLPATH);
-      nextPath(buf, temp);
+      char file[MAXFILE];
+      input(file, MAXFILE);
+      char pathFile[PATH_MAX];
+      if(nextPath(file, pathFile, PATH_MAX)) { return -1; }
+      if(managerWriteDir(pathFile)) { return -1; };
 
-      if(mkdir(temp, 0755) == -1){ perror("mkdir"); return -1; }
     }
-
-    loadDir(&list, &len, path);
-    printDir(list, &len, ind - (ind % row));
-
-    turnOnRow(ind);
-
   }
 
   return 0;
 }
 
-int main(int argc, char* argv[])
+int main(void)
 {
   enableRawMode();
   setvbuf(stdout, NULL, _IONBF, 0);
-  if(getRowCol()){ return -1; };
+  if(getRowCol()) { return -1; }
 
-  if(argc > 1) strcpy(path, argv[1]);
+  if(loadDir(list, &len, path)) { return -1; }
+  printDir(list, len, 0);
 
-  //list = malloc(len * sizeof(struct fileattr));
-  list = NULL;
+  turnOnRow(0);
 
-  if(loadDir(&list, &len, path)){ return -1; };
-  printDir(list, &len, ind);
+  int returnRead = 1;
+  char och = 0, ch = 0; // old characther, characther in charge
 
-  turnOnRow(ind);
-
-
-  int n = 0;
-  while(n >= 0 && mch != 'q')
+  while(stay)
   {
-    moch = mch;
-    n = read(STDIN_FILENO, &mch, 1);
+    och = ch;
+    returnRead = read(STDIN_FILENO, &ch, (size_t)1);
 
-    if(handleInput(mch, moch)){ return -1; };
+    if(returnRead < 0 && errno != EINTR)
+    {
+      perror("read\r");
+      return -1;
+    }
 
-    //GOTOYX(11, 0);
-    //printf("ch ==> %c, och ==> %c", mch, moch);
+    if(handleInput(&och, &ch)) { return -1; }
+
+    ///GOTOYX(row - 1, 0);
+    ///CLEARROW();
+    ///printf("%s", path);
   }
 
-  //printf("%s\r\n", list[ind]->d_name);
-
-  free(list);
   return 0;
+
 }

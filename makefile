@@ -1,5 +1,5 @@
 CC = gcc
-DEST = nglf.c
+DEST = glf.c
 TARGET = glf
 
 FLAG = -Wall -Wextra -Wpedantic -Werror
